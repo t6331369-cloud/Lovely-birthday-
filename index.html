@@ -1,0 +1,598 @@
+
+<script
+  async="async"
+  data-cfasync="false"
+  src="//pl28180421.effectivegatecpm.com/127f6a74455c8e74b6edd84d1f07ea03/invoke.js"
+></script>
+<div id="container-127f6a74455c8e74b6edd84d1f07ea03"></div>
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Magic Birthday developed by Mr Anshu Triwedi </title>
+
+<!-- Cordova primary (exists inside APK) -->
+<script src="cordova.js"></script>
+
+<!-- ffmpeg.wasm + QR -->
+<script src="https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.4/dist/ffmpeg.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+
+<style>
+:root{--accent:#ff6fb5;--bg:#071026;--muted:#9aa4b2}
+html,body{height:100%;margin:0;background:var(--bg);font-family:Inter,system-ui,Arial;color:#eef2ff;overflow:hidden}
+#ui{position:fixed;left:12px;top:12px;z-index:220;display:flex;flex-direction:column;gap:8px;width:340px}
+select,input,button,textarea{width:100%;padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,0.04);background:rgba(255,255,255,0.02);color:inherit;box-sizing:border-box}
+button{background:var(--accent);color:#04111a;font-weight:800;cursor:pointer}
+#status{font-size:13px;color:var(--muted);margin-top:6px}
+#enableAudioOverlay{position:fixed;inset:0;background:linear-gradient(180deg,rgba(2,6,23,0.6),rgba(2,6,23,0.9));display:none;align-items:center;justify-content:center;z-index:9999;flex-direction:column}
+#enableAudioOverlay button{padding:14px 20px;border-radius:10px;background:var(--accent);border:none;font-weight:800;color:#04111a}
+#ticker{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;background:rgba(0,0,0,0.32);padding:10px 18px;border-radius:999px;font-weight:800;z-index:210}
+#watermark{position:fixed;right:12px;top:12px;color:rgba(255,255,255,0.8);font-weight:800;z-index:220}
+#downloadMp4Btn{position:fixed;right:12px;bottom:72px;padding:12px 16px;border-radius:10px;background:#00e5ff;color:#04111a;border:none;font-weight:800;z-index:220;display:inline-block}
+#makeCardBtn{position:fixed;right:12px;bottom:132px;padding:12px 16px;border-radius:10px;background:#ffd36a;color:#04111a;border:none;font-weight:800;z-index:220}
+canvas{display:block;width:100%;height:100%}
+#previewVideo{display:none;position:fixed;left:50%;transform:translateX(-50%);bottom:200px;z-index:230;width:300px;border-radius:8px}
+.small{font-size:13px;color:var(--muted);margin-top:6px}
+@media (max-width:520px){ #ui{width:86%;left:7%;top:8px} }
+</style>
+</head>
+<body>
+
+<!-- UI controls -->
+<div id="ui">
+  <input id="nameInput" placeholder="Birthday name (e.g. Anshu Triwedi)" />
+  <label style="font-size:13px;color:var(--muted);margin-top:6px">3D Birthday Backgrounds</label>
+  <select id="bgSelect"></select>
+
+  <label style="font-size:13px;color:var(--muted);margin-top:6px">Cakes (80)</label>
+  <select id="cakeSelect"></select>
+
+  <label style="font-size:13px;color:var(--muted);margin-top:6px">Effects (choose mode)</label>
+  <select id="effectMode">
+    <option value="confetti">Confetti</option>
+    <option value="sparkles">Sparkles</option>
+    <option value="ribbons">Ribbons</option>
+    <option value="fireworks">Fireworks</option>
+    <option value="lens">Lens Flare</option>
+  </select>
+
+  <input id="portraitUpload" type="file" accept="image/*" />
+  <input id="mp3Upload" type="file" accept="audio/*" />
+
+  <div style="display:flex;gap:8px">
+    <button id="startRecordBtn">Start Recording (2 minutes)</button>
+    <button id="convertBtn">Convert & Download</button>
+  </div>
+
+  <div style="display:flex;gap:8px">
+    <button id="shareBtn">Share</button>
+    <button id="qrBtn">Show QR</button>
+  </div>
+
+  <div style="display:flex;gap:8px">
+    <button id="apkHelperBtn">APK Helper</button>
+    <button id="uploadApkBtn">Upload APK (for download)</button>
+  </div>
+
+  <div id="status">Status: ready</div>
+</div>
+
+<div id="watermark">Developed by Mr Anshu Triwedi</div>
+<div id="ticker">Welcome! Choose background, cake and upload a song.</div>
+
+<div id="enableAudioOverlay" style="display:none">
+  <div style="color:white;font-size:18px;margin-bottom:12px;text-align:center">Tap to enable audio & make the magic play</div>
+  <button id="enableAudioBtn">Enable Audio</button>
+</div>
+
+<button id="makeCardBtn">Make a Birthday Card</button>
+<button id="downloadMp4Btn">Download Video</button>
+
+<canvas id="stage"></canvas>
+<video id="previewVideo" controls></video>
+
+<script>
+/* --------------------------
+   Setup & assets
+   -------------------------- */
+const canvas = document.getElementById('stage');
+const ctx = canvas.getContext('2d');
+function resize(){ canvas.width = innerWidth; canvas.height = innerHeight; }
+window.addEventListener('resize', resize); resize();
+
+function svgDataURI(svg){ return 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svg))); }
+
+/* Create 100 varying backgrounds (SVG placeholders) */
+const backgrounds = [];
+for(let i=1;i<=100;i++){
+  const h = (i*7) % 360;
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='1600' height='900'>
+    <defs><linearGradient id='g' x1='0' x2='1'><stop offset='0' stop-color='hsl(${h},70%,42%)'/><stop offset='1' stop-color='hsl(${(h+40)%360},70%,26%)'/></linearGradient></defs>
+    <rect width='100%' height='100%' fill='url(#g)'/>
+    <g opacity='0.06'><text x='50%' y='50%' font-size='120' text-anchor='middle' font-family='Arial' fill='white'>3D BG ${i}</text></g>
+  </svg>`;
+  backgrounds.push(svgDataURI(svg));
+}
+
+/* Create 80 distinct cakes (SVG decorations vary) */
+const cakes = [];
+for(let i=1;i<=80;i++){
+  const h = (i*11)%360;
+  // variations in pattern, sprinkles, candle count
+  const candles = 2 + (i % 6);
+  let candleSVG = '';
+  for(let c=0;c<candles;c++){
+    const cx = 120 + c*(640/(candles+1));
+    candleSVG += `<rect x='${cx}' y='108' width='8' height='36' rx='3' fill='#fff' /><circle cx='${cx+4}' cy='96' r='8' fill='#ffcc33'/>`;
+  }
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='900' height='560'>
+    <rect rx='22' width='100%' height='100%' fill='hsl(${(h+200)%360},30%,12%)'/>
+    <rect x='40' y='240' width='820' height='220' rx='28' fill='hsl(${h},86%,92%)' stroke='hsl(${h},65%,54%)' stroke-width='8'/>
+    <ellipse cx='450' cy='220' rx='360' ry='48' fill='hsl(${h},86%,94%)'/>
+    <g transform='translate(0,0)'>${candleSVG}</g>
+    <g><text x='50%' y='340' font-size='46' text-anchor='middle' font-family='Inter,Arial' fill='#3a083a'>Cake ${i}</text></g>
+  </svg>`;
+  cakes.push(svgDataURI(svg));
+}
+
+/* Effects: we will not pre-generate images here; effect mode determines procedural behavior */
+
+/* Populate dropdowns */
+const bgSelect = document.getElementById('bgSelect');
+const cakeSelect = document.getElementById('cakeSelect');
+backgrounds.forEach((u,i)=>{ const o=document.createElement('option'); o.value=u; o.textContent='3D BG '+(i+1); bgSelect.appendChild(o); });
+cakes.forEach((u,i)=>{ const o=document.createElement('option'); o.value=u; o.textContent='Cake '+(i+1); cakeSelect.appendChild(o); });
+
+/* --------------------------
+   State
+   -------------------------- */
+let bgImg = new Image(); bgImg.src = backgrounds[0];
+let cakeImg = new Image(); cakeImg.src = cakes[0];
+let portraitImg = null;
+let effectMode = 'confetti';
+let audioPlayer = null, audioCtx = null, analyser = null, sourceNode = null;
+
+/* --------------------------
+   UI handlers
+   -------------------------- */
+bgSelect.addEventListener('change', ()=>{ bgImg.src = bgSelect.value; status('Background applied'); });
+cakeSelect.addEventListener('change', ()=>{ cakeImg.src = cakeSelect.value; spawnConfettiAtCake(); status('Cake applied'); });
+document.getElementById('effectMode').addEventListener('change', (e)=>{ effectMode = e.target.value; status('Effect mode: '+effectMode); });
+
+document.getElementById('portraitUpload').addEventListener('change', (ev)=>{
+  const f = ev.target.files && ev.target.files[0]; if(!f) return;
+  portraitImg = new Image(); portraitImg.onload = ()=> status('Portrait ready'); portraitImg.src = URL.createObjectURL(f);
+});
+
+document.getElementById('mp3Upload').addEventListener('change', async (ev)=>{
+  const f = ev.target.files && ev.target.files[0]; if(!f) return;
+  if(audioPlayer) audioPlayer.pause();
+  audioPlayer = new Audio(URL.createObjectURL(f)); audioPlayer.loop = true;
+  try{ await audioPlayer.play(); status('Audio playing'); }catch(e){ status('Tap to enable audio'); document.getElementById('enableAudioOverlay').style.display='flex'; }
+  if(!audioCtx){ audioCtx = new (window.AudioContext || window.webkitAudioContext)(); analyser = audioCtx.createAnalyser(); analyser.fftSize = 512; }
+  try{ if(sourceNode) sourceNode.disconnect(); sourceNode = audioCtx.createMediaElementSource(audioPlayer); sourceNode.connect(analyser); analyser.connect(audioCtx.destination); }catch(e){}
+});
+
+/* enable audio overlay */
+document.getElementById('enableAudioBtn').addEventListener('click', async ()=>{
+  if(!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if(audioCtx.state === 'suspended') await audioCtx.resume();
+  if(audioPlayer) try{ await audioPlayer.play(); }catch(e){}
+  document.getElementById('enableAudioOverlay').style.display='none';
+  status('Audio enabled');
+});
+
+/* --------------------------
+   Effects: procedural implementations
+   -------------------------- */
+let particles = []; // confetti/sparkles/ribbons
+let fireworks = []; // sparks
+let ribbons = []; // for ribbons
+
+function spawnConfettiAtCake(){
+  // spawn confetti around cake position
+  const cw = Math.round(canvas.width*0.28);
+  const ch = Math.round(canvas.height*0.22);
+  const cx = canvas.width - cw - 36 + cw/2;
+  const cy = canvas.height - ch - 56 + ch/4;
+  for(let i=0;i<80;i++){
+    particles.push({
+      x: cx + (Math.random()-0.5)*cw,
+      y: cy + (Math.random()-0.5)*ch,
+      vx: (Math.random()-0.5)*6,
+      vy: - (2 + Math.random()*6),
+      life: 80 + Math.random()*60,
+      size: 4 + Math.random()*6,
+      color: `hsl(${Math.random()*360},80%,60%)`,
+      type:'confetti'
+    });
+  }
+}
+function spawnSpark(x,y,intensity=1){
+  const n = Math.floor(18*intensity)+8;
+  for(let i=0;i<n;i++){
+    fireworks.push({ x, y, vx:(Math.random()-0.5)*8*intensity, vy:(Math.random()-0.5)*8*intensity - 2, life:40+Math.random()*40, color:`hsl(${Math.random()*360},90%,60%)`});
+  }
+}
+function spawnRibbon(){
+  ribbons.push({ x: Math.random()*canvas.width, y: -20, vx:(Math.random()-0.5)*1.2, vy: 1+Math.random(), life: 400 + Math.random()*200, hue: Math.random()*360 });
+}
+
+/* envelope: audio level */
+function getAudioLevel(){
+  if(!analyser) return 0;
+  const data = new Uint8Array(analyser.frequencyBinCount);
+  analyser.getByteFrequencyData(data);
+  let sum = 0;
+  for(let i=0;i<data.length;i++) sum += data[i];
+  return (sum / data.length) / 255;
+}
+
+/* --------------------------
+   Canvas drawing: portrait, cake, text, effects
+   -------------------------- */
+let angle = 0;
+function draw(){
+  requestAnimationFrame(draw);
+  // background
+  if(bgImg.complete) ctx.drawImage(bgImg, 0, 0, canvas.width, canvas.height);
+  else { ctx.fillStyle = '#081022'; ctx.fillRect(0,0,canvas.width,canvas.height); }
+
+  // 2.5D balloons (simple ellipses) — floating left-right
+  for(let i=0;i<balloonPool.length;i++){
+    const b = balloonPool[i];
+    b.x += b.vx; b.y += b.vy;
+    b.vx += Math.sin((angle + i)*0.003)*0.001;
+    // body
+    const grad = ctx.createRadialGradient(b.x - b.r*0.2, b.y - b.r*0.6, b.r*0.1, b.x, b.y, b.r*1.4);
+    grad.addColorStop(0, b.color); grad.addColorStop(1, `rgba(0,0,0,0.2)`);
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.ellipse(b.x, b.y, b.r, b.r*1.2, b.spin, 0, Math.PI*2); ctx.fill();
+    // string
+    ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.beginPath(); ctx.moveTo(b.x, b.y + b.r*1.2); ctx.lineTo(b.x, b.y + b.r*1.2 + 28); ctx.stroke();
+    if(b.y + b.r*1.2 < -60) { balloonPool.splice(i,1); i--; }
+  }
+  if(balloonPool.length < 14 && Math.random() < 0.02) spawnBalloon();
+
+  // portrait (top-left) with glow
+  if(portraitImg && portraitImg.complete){
+    const pw = Math.round(canvas.width*0.16); const px = 24; const py = 24;
+    const gx = px + pw/2, gy = py + pw/2; const rad = pw * 1.4;
+    const g = ctx.createRadialGradient(gx, gy, 10, gx, gy, rad);
+    g.addColorStop(0, 'rgba(255,160,200,0.6)'); g.addColorStop(1, 'rgba(255,160,200,0)');
+    ctx.fillStyle = g; ctx.fillRect(px - pw*0.8, py - pw*0.8, pw*2.6, pw*2.6);
+    ctx.save(); ctx.beginPath(); ctx.ellipse(px+pw/2, py+pw/2, pw/2, pw/2, 0, 0, Math.PI*2); ctx.clip();
+    ctx.drawImage(portraitImg, px, py, pw, pw);
+    ctx.restore();
+    ctx.beginPath(); ctx.ellipse(px+pw/2, py+pw/2, pw/2+3, pw/2+3, 0, 0, Math.PI*2); ctx.strokeStyle='rgba(255,220,220,0.14)'; ctx.lineWidth=4; ctx.stroke();
+  }
+
+  // 3D-style rotating text (fake)
+  angle += 0.01;
+  const text = 'HAPPY BIRTHDAY' + (nameInput.value ? (' — ' + nameInput.value.toUpperCase()) : '');
+  const cx = canvas.width/2, ty = Math.round(canvas.height*0.16);
+  for(let layer = 6; layer>=0; layer--){
+    const offset = layer * 6;
+    ctx.save();
+    ctx.translate(cx, ty + layer*1.5);
+    const scale = 1 - layer*0.03;
+    ctx.scale(scale, scale);
+    ctx.rotate(Math.sin(angle + layer*0.12) * 0.02);
+    ctx.fillStyle = `rgba(255,${200-layer*18},${120+layer*6},${1 - layer*0.08})`;
+    ctx.font = `700 ${36}px Inter, Arial`;
+    ctx.textAlign = 'center';
+    ctx.fillText(text, 0, 0);
+    ctx.restore();
+  }
+
+  // cake draw bottom-right + name overlay
+  if(cakeImg.complete){
+    const cw = Math.round(canvas.width*0.28);
+    const ch = Math.round(canvas.height*0.22);
+    const cx2 = canvas.width - cw - 36;
+    const cy2 = canvas.height - ch - 56;
+    ctx.drawImage(cakeImg, cx2, cy2, cw, ch);
+    // name overlay
+    const name = (nameInput.value || 'Friend');
+    roundRect(ctx, cx2 + 10, cy2 + ch*0.52, cw - 20, 54, 16);
+    ctx.fillStyle = 'rgba(0,0,0,0.34)'; ctx.fill();
+    ctx.fillStyle = '#fffdf0'; ctx.font = `700 ${Math.max(18, Math.round(cw/10))}px Inter, Arial`; ctx.textAlign = 'center';
+    ctx.fillText(name, cx2 + cw/2, cy2 + ch*0.52 + 36);
+  }
+
+  // draw chosen effect mode
+  if(effectMode === 'confetti'){
+    // spawn gentle confetti occasionally
+    if(Math.random() < 0.08) spawnConfettiAtRandom();
+    // draw particles
+    for(let i=particles.length-1;i>=0;i--){
+      const p = particles[i]; p.x += p.vx; p.y += p.vy; p.vy += 0.08; p.life--;
+      ctx.fillStyle = p.color; ctx.beginPath(); ctx.fillRect(p.x, p.y, p.size, p.size*1.6);
+      if(p.life <= 0) particles.splice(i,1);
+    }
+  } else if(effectMode === 'sparkles'){
+    // sparkles: small circles fading
+    if(Math.random() < 0.06) spawnSparkle();
+    for(let i=particles.length-1;i>=0;i--){
+      const p = particles[i]; p.x += p.vx; p.y += p.vy; p.vy += 0.03; p.life--;
+      ctx.beginPath(); ctx.fillStyle = p.color; ctx.globalAlpha = Math.max(0, p.life/80); ctx.arc(p.x, p.y, p.size, 0, Math.PI*2); ctx.fill(); ctx.globalAlpha = 1;
+      if(p.life<=0) particles.splice(i,1);
+    }
+  } else if(effectMode === 'ribbons'){
+    // ribbons: draw ribbon strokes
+    if(Math.random() < 0.02) spawnRibbon();
+    for(let i=ribbons.length-1;i>=0;i--){
+      const r = ribbons[i]; r.x += r.vx; r.y += r.vy; r.life--;
+      ctx.beginPath(); ctx.moveTo(r.x, r.y); ctx.lineTo(r.x + Math.sin(r.life*0.07)*40, r.y+30); ctx.strokeStyle = `hsl(${r.hue},80%,60%)`; ctx.lineWidth = 6; ctx.stroke();
+      if(r.life <= 0) ribbons.splice(i,1);
+    }
+  } else if(effectMode === 'fireworks'){
+    // draw fireworks sparks
+    for(let i=fireworks.length-1;i>=0;i--){
+      const f = fireworks[i];
+      f.x += f.vx; f.y += f.vy; f.vy += 0.08; f.life--;
+      ctx.fillStyle = f.color; ctx.beginPath(); ctx.arc(f.x, f.y, Math.max(1.5, f.life/10), 0, Math.PI*2); ctx.fill();
+      if(f.life<=0) fireworks.splice(i,1);
+    }
+  } else if(effectMode === 'lens'){
+    // lens flare: occasional glow near center
+    if(Math.random() < 0.03) spawnLens();
+    for(let i=particles.length-1;i>=0;i--){
+      const p = particles[i]; p.life--; ctx.beginPath(); ctx.fillStyle = p.color; ctx.globalAlpha = Math.max(0, p.life/80)*0.4; ctx.arc(p.x,p.y,p.size*4,0,Math.PI*2); ctx.fill(); ctx.globalAlpha = 1;
+      if(p.life<=0) particles.splice(i,1);
+    }
+  }
+
+  // audio-reactive fireworks
+  const level = getAudioLevel();
+  if(level > 0.15 && Math.random() < level*0.6){
+    spawnSpark(Math.random()*canvas.width, Math.random()*canvas.height*0.45);
+  }
+
+  // occasional maintenance
+  if(particles.length > 800) particles.splice(0,200);
+  if(fireworks.length > 800) fireworks.splice(0,200);
+  if(ribbons.length > 200) ribbons.splice(0,50);
+}
+
+/* helpers to spawn effect primitives */
+function spawnConfettiAtRandom(){
+  for(let i=0;i<10;i++){
+    particles.push({ x: Math.random()*canvas.width, y: -10, vx:(Math.random()-0.5)*4, vy:1+Math.random()*3, life:80+Math.random()*40, size:4+Math.random()*6, color:`hsl(${Math.random()*360},80%,60%)`, type:'confetti' });
+  }
+}
+function spawnSparkle(){
+  particles.push({ x: Math.random()*canvas.width, y: Math.random()*canvas.height*0.4, vx:(Math.random()-0.5)*0.6, vy:(Math.random()-0.5)*0.6, life:40+Math.random()*80, size:1+Math.random()*3, color:'rgba(255,255,255,0.95)' });
+}
+function spawnLens(){
+  particles.push({ x: canvas.width*0.5 + (Math.random()-0.5)*200, y: canvas.height*0.25 + (Math.random()-0.5)*80, vx:0, vy:0, life:60, size:12+Math.random()*18, color:`hsl(${Math.random()*360},90%,60%)` });
+}
+function spawnBalloon(){ balloonPool.push({ x: Math.random()*canvas.width, y: canvas.height + 40, r: 18 + Math.random()*26, vx: (Math.random()-0.5)*0.4, vy: - (0.6 + Math.random()*1.0), hue: Math.random()*360, spin: (Math.random()-0.5)*0.08 }); }
+
+/* balloon pool */
+let balloonPool = [];
+for(let i=0;i<14;i++) spawnBalloon();
+
+/* --------------------------
+   Utility: rounded rectangle
+   -------------------------- */
+function roundRect(ctx,x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+
+/* start main draw */
+requestAnimationFrame(draw);
+
+/* --------------------------
+   Recording & conversion (same pattern)
+   -------------------------- */
+const { createFFmpeg, fetchFile } = FFmpeg;
+const ffmpeg = createFFmpeg({ log:false });
+let mediaRecorder = null, recordedChunks = [], recordedWebM = null;
+
+document.getElementById('startRecordBtn').addEventListener('click', async ()=>{
+  if(mediaRecorder && mediaRecorder.state==='recording'){ status('Already recording'); return; }
+  status('Preparing recording...');
+  // compose canvas capture
+  const composed = document.createElement('canvas'); composed.width = canvas.width; composed.height = canvas.height;
+  const cctx = composed.getContext('2d');
+  let raf;
+  function composeLoop(){ cctx.clearRect(0,0,composed.width,composed.height); cctx.drawImage(canvas,0,0,composed.width,composed.height); raf = requestAnimationFrame(composeLoop); }
+  composeLoop();
+  const stream = composed.captureStream(30);
+  if(audioPlayer && audioCtx){
+    const dest = audioCtx.createMediaStreamDestination();
+    try{ const src = audioCtx.createMediaElementSource(audioPlayer); src.connect(dest);}catch(e){}
+    dest.stream.getAudioTracks().forEach(t=> stream.addTrack(t));
+  }
+  try{ mediaRecorder = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp8,opus' }); }catch(e){ alert('Recording not supported on this device.'); cancelAnimationFrame(raf); return; }
+  recordedChunks = [];
+  mediaRecorder.ondataavailable = e => { if(e.data && e.data.size) recordedChunks.push(e.data); };
+  mediaRecorder.onstop = ()=> { cancelAnimationFrame(raf); recordedWebM = new Blob(recordedChunks, { type:'video/webm' }); document.getElementById('previewVideo').src = URL.createObjectURL(recordedWebM); document.getElementById('previewVideo').style.display='block'; status('Recording finished.'); document.getElementById('downloadMp4Btn').style.display='inline-block'; };
+  mediaRecorder.start();
+  status('Recording started — 2 minutes');
+  let remaining = 120; const countdown = setInterval(()=>{ remaining--; if(remaining<=0){ clearInterval(countdown); if(mediaRecorder && mediaRecorder.state==='recording') mediaRecorder.stop(); alert('Recording complete'); } }, 1000);
+});
+
+/* convert & download */
+document.getElementById('convertBtn').addEventListener('click', async ()=>{
+  if(!recordedWebM){ alert('Record first'); return; }
+  status('Loading encoder (ffmpeg.wasm) — can be slow');
+  try{
+    if(!ffmpeg.isLoaded()) await ffmpeg.load();
+    ffmpeg.FS('writeFile','in.webm', await fetchFile(recordedWebM));
+    try{ await ffmpeg.run('-i','in.webm','-c:v','libx264','-preset','veryfast','-crf','23','-c:a','aac','-b:a','128k','out.mp4'); }
+    catch(e){ await ffmpeg.run('-i','in.webm','-c','copy','out.mp4'); }
+    const data = ffmpeg.FS('readFile','out.mp4');
+    const mp4Blob = new Blob([data.buffer], { type:'video/mp4' });
+    const url = URL.createObjectURL(mp4Blob);
+    const a = document.createElement('a'); a.href = url; a.download = `${(nameInput.value||'birthday').replace(/\s+/g,'_')}_magic.mp4`; a.click();
+    status('MP4 ready & download started.');
+  }catch(err){
+    console.error(err);
+    status('Conversion failed — offering WebM download.');
+    const url = URL.createObjectURL(recordedWebM);
+    const a = document.createElement('a'); a.href = url; a.download = `${(nameInput.value||'birthday').replace(/\s+/g,'_')}_magic.webm`; a.click();
+  }
+});
+
+/* visible download button: download recorded file (WebM) */
+document.getElementById('downloadMp4Btn').addEventListener('click', ()=>{
+  if(recordedWebM){ const a = document.createElement('a'); a.href = URL.createObjectURL(recordedWebM); a.download = `${(nameInput.value||'birthday').replace(/\s+/g,'_')}_magic.webm`; a.click(); } else alert('No recording available.');
+});
+
+/* --------------------------
+   Make a birthday card -> PNG and share
+   -------------------------- */
+document.getElementById('makeCardBtn').addEventListener('click', ()=>{
+  // compose a card canvas (1200x700)
+  const c = document.createElement('canvas'); c.width = 1200; c.height = 700; const cc = c.getContext('2d');
+  // draw background (use bgImg)
+  cc.fillStyle = '#071026'; cc.fillRect(0,0,c.width,c.height);
+  if(bgImg.complete) cc.drawImage(bgImg, 0,0,c.width,c.height);
+  // draw cake scaled
+  if(cakeImg.complete) cc.drawImage(cakeImg, 840, 340, 320, 260);
+  // draw portrait
+  if(portraitImg && portraitImg.complete) cc.drawImage(portraitImg, 60, 60, 300, 300);
+  // draw name + wish (English + Hindi)
+  const name = nameInput.value || 'Friend';
+  cc.fillStyle = 'rgba(0,0,0,0.36)'; roundRect(cc, 380, 80, 720, 120, 18); cc.fill();
+  cc.fillStyle = '#fffdf0'; cc.font = 'bold 34px Inter, Arial'; cc.textAlign = 'center'; cc.fillText(`Happy Birthday ${name}!`, 740, 150);
+  cc.font = '24px Inter, Arial'; cc.fillText('Wishing you joy and blessings — जन्मदिन की हार्दिक शुभकामनाएँ!', 740, 190);
+  // add small overlay confetti
+  for(let i=0;i<40;i++){ cc.fillStyle = `hsl(${Math.random()*360},80%,60%)`; cc.fillRect(Math.random()*c.width, Math.random()*c.height, 6, 10); }
+  // download PNG
+  const url = c.toDataURL('image/png');
+  const a = document.createElement('a'); a.href = url; a.download = `${name.replace(/\s+/g,'_')}_card.png`; a.click();
+  // also create share if possible
+  if(navigator.canShare && navigator.canShare({ files: [] })){
+    // try to fetch blob and share - sometimes blocked
+    fetch(url).then(res => res.blob()).then(blob => {
+      const file = new File([blob], `${name.replace(/\s+/g,'_')}_card.png`, { type:'image/png' });
+      if(navigator.canShare && navigator.canShare({ files: [file] })){
+        navigator.share({ files: [file], title: `Birthday Card for ${name}`, text: `Happy Birthday ${name}!` }).catch(()=>{});
+      }
+    });
+  }
+});
+
+/* --------------------------
+   Share button: prefer navigator.share with file if available, fallback to WhatsApp link
+   -------------------------- */
+document.getElementById('shareBtn').addEventListener('click', async ()=>{
+  // prioritize MP4 if converted, else WebM, else card creation
+  if(recordedWebM){
+    // attempt to share file (native)
+    if(navigator.canShare){
+      const blob = recordedWebM;
+      const file = new File([blob], `${(nameInput.value||'birthday').replace(/\s+/g,'_')}_magic.webm`, { type: 'video/webm' });
+      if(navigator.canShare({ files: [file] })){
+        try{ await navigator.share({ files: [file], title: 'Birthday Video', text: `Happy Birthday ${nameInput.value||''}` }); status('Shared via native share'); return; }catch(e){ console.warn(e); }
+      }
+    }
+    // fallback: open WhatsApp link with text + blob URL
+    const blobUrl = URL.createObjectURL(recordedWebM);
+    const message = encodeURIComponent(`Happy Birthday! Watch: ${blobUrl}`);
+    window.open('https://wa.me/?text=' + message, '_blank');
+    status('Share fallback: opened WhatsApp link (user must press Send).');
+    return;
+  }
+  // No recording: create a card and share it
+  // create card same as makeCardBtn did but share via native if possible
+  const c = document.createElement('canvas'); c.width = 1200; c.height = 700; const cc = c.getContext('2d');
+  cc.fillStyle = '#071026'; cc.fillRect(0,0,c.width,c.height);
+  if(bgImg.complete) cc.drawImage(bgImg, 0,0,c.width,c.height);
+  if(cakeImg.complete) cc.drawImage(cakeImg, 840, 340, 320, 260);
+  if(portraitImg && portraitImg.complete) cc.drawImage(portraitImg, 60, 60, 300, 300);
+  const name = nameInput.value || 'Friend';
+  cc.fillStyle = 'rgba(0,0,0,0.36)'; roundRect(cc, 380, 80, 720, 120, 18); cc.fill();
+  cc.fillStyle = '#fffdf0'; cc.font = 'bold 34px Inter, Arial'; cc.textAlign = 'center'; cc.fillText(`Happy Birthday ${name}!`, 740, 150);
+  cc.font = '24px Inter, Arial'; cc.fillText('Wishing you joy and blessings — जन्मदिन की शुभकामनाएँ!', 740, 190);
+  fetch(c.toDataURL('image/png')).then(res => res.blob()).then(blob => {
+    const file = new File([blob], `${name.replace(/\s+/g,'_')}_card.png`, { type:'image/png' });
+    if(navigator.canShare && navigator.canShare({ files: [file] })){
+      navigator.share({ files: [file], title: `Birthday Card for ${name}`, text: `Happy Birthday ${name}!` }).catch(()=>{});
+    } else {
+      const url = URL.createObjectURL(blob);
+      const message = encodeURIComponent(`Happy Birthday ${name}! View card: ${url}`);
+      window.open('https://wa.me/?text=' + message, '_blank');
+    }
+  });
+});
+
+/* --------------------------
+   QR: open small window with QR of blob (recordedWebM)
+   -------------------------- */
+document.getElementById('qrBtn').addEventListener('click', ()=>{
+  if(!recordedWebM) { alert('Record first.'); return; }
+  const url = URL.createObjectURL(recordedWebM);
+  const qr = qrcode(0,'M'); qr.addData(url); qr.make();
+  const w = window.open('', '_blank', 'width=360,height=420');
+  if(!w) { alert('Popup blocked'); return; }
+  w.document.write(`<body style="background:#071026;color:#fff;display:flex;align-items:center;justify-content:center;height:100%;font-family:Arial">${qr.createImgTag(6)}</body>`);
+});
+
+/* --------------------------
+   APK Helper: allow user to upload an APK to host for download locally
+   -------------------------- */
+let uploadedApkBlob = null;
+document.getElementById('uploadApkBtn').addEventListener('click', ()=>{
+  const inpf = document.createElement('input'); inpf.type='file'; inpf.accept='.apk';
+  inpf.onchange = (e)=>{
+    const f = e.target.files[0];
+    if(!f) return;
+    uploadedApkBlob = f;
+    status('APK uploaded — APK Helper will offer it for download.');
+  };
+  inpf.click();
+});
+document.getElementById('apkHelperBtn').addEventListener('click', ()=>{
+  if(!uploadedApkBlob){ alert('Upload an APK first with Upload APK button'); return; }
+  const url = URL.createObjectURL(uploadedApkBlob);
+  const a = document.createElement('a'); a.href = url; a.download = uploadedApkBlob.name || 'app.apk'; a.click();
+  status('APK download started (user must allow install).');
+});
+
+/* --------------------------
+   Simple helper utilities & initial state
+   -------------------------- */
+function status(s){ document.getElementById('status').textContent = 'Status: ' + s; }
+function formatTime(s){ const m = Math.floor(s/60); const sec = s % 60; return `${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`; }
+
+/* small unlock audio gesture */
+document.addEventListener('click', async function unlock(){
+  document.removeEventListener('click', unlock);
+  if(audioCtx && audioCtx.state === 'suspended') try{ await audioCtx.resume(); status('Audio unlocked'); }catch(e){}
+});
+
+/* spawn helpers for cake selection to create visual burst */
+function spawnParticlesAtCake(){
+  const cw = Math.round(canvas.width*0.28), ch = Math.round(canvas.height*0.22);
+  const cx = canvas.width - cw - 36 + cw/2;
+  const cy = canvas.height - ch - 56 + ch/4;
+  for(let i=0;i<60;i++) particles.push({ x: cx + (Math.random()-0.5)*cw, y: cy + (Math.random()-0.5)*ch, vx:(Math.random()-0.5)*6, vy:- (2 + Math.random()*6), life:80 + Math.random()*60, size:4 + Math.random()*6, color:`hsl(${Math.random()*360},80%,60%)` });
+}
+
+/* convenience: spawn confetti at cake on load */
+cakeSelect.addEventListener('change', ()=> spawnParticlesAtCake() );
+
+/* set initial items */
+bgImg.src = backgrounds[0];
+cakeImg.src = cakes[0];
+status('Ready — choose background, cake, upload portrait and song, then record.');
+
+/* --------------------------
+   End of file
+   -------------------------- */
+</script>
+</body>
+</html>
+
+
+<script
+  async="async"
+  data-cfasync="false"
+  src="//pl28180421.effectivegatecpm.com/127f6a74455c8e74b6edd84d1f07ea03/invoke.js"
+></script>
+<div id="container-127f6a74455c8e74b6edd84d1f07ea03"></div>
